@@ -1,0 +1,48 @@
+name: VTOL Failsafe HIL Test
+
+on:
+  push:
+    branches: [ "develop", "main" ]
+  pull_request:
+    branches: [ "develop" ]
+
+jobs:
+  hil-simulation-test:
+    runs-on: self-hosted-hil-runner  # Dedicated PC connected to the HIL Hardware
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout Test Scripts
+        uses: actions/checkout@v3
+
+      - name: Flash Firmware to Target
+        run: |
+          echo "Building firmware..."
+          make vtol_target_v1
+          echo "Flashing FCC over USB..."
+          ./tools/flash_board.sh --target /dev/ttyACM0
+
+      - name: Install Python Dependencies
+        run: pip install robotframework pymavlink
+
+      - name: Start Simulator (Deterministic)
+        run: |
+          nohup gazebo world.world --seed 12345 &
+          sleep 10  # Wait for simulator to initialize
+
+      - name: Run Robot Framework Tests
+        run: |
+          robot --outputdir ./results --variable COMPORT:/dev/ttyACM0 vtol_failsafe_test.robot
+
+      - name: Collect Logs
+        run: |
+          mkdir -p results/logs
+          cp /var/log/fcc/*.bin results/logs/
+          cp simulator_logs/*.log results/logs/
+
+      - name: Upload Test Report
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: robot-test-report
+          path: ./results/report.html
